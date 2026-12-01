@@ -57,11 +57,14 @@ function loadRazorpayScript(): Promise<boolean> {
 export default function CheckoutPage() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [profile, setProfile] = useState<CheckoutProfile>(emptyProfile);
-  const payment = "razorpay";
+  const [payment, setPayment] = useState<"razorpay" | "cod_deposit">("razorpay");
+  const [codEnabled, setCodEnabled] = useState(true);
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
   const [placed, setPlaced] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState("");
   const [placedInvoiceUrl, setPlacedInvoiceUrl] = useState("");
   const [placedPaymentMethod, setPlacedPaymentMethod] = useState("");
+  const [placedCodDueInr, setPlacedCodDueInr] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(2999);
@@ -77,20 +80,25 @@ export default function CheckoutPage() {
       const cart = getCartItems();
       setItems(cart);
       let restored = emptyProfile;
+      let restoredPayment: "razorpay" | "cod_deposit" = "razorpay";
       try {
         const saved = JSON.parse(localStorage.getItem(checkoutProfileKey) || "null") as { fields?: Partial<CheckoutProfile>; payment?: string; expiresAt?: number } | null;
         if (saved?.expiresAt && saved.expiresAt > Date.now() && saved.fields) {
           restored = { ...emptyProfile, ...saved.fields };
           profileRef.current = restored;
           setProfile(restored);
+          if (["razorpay", "cod_deposit"].includes(saved.payment || "")) {
+            restoredPayment = saved.payment as "razorpay" | "cod_deposit";
+            setPayment(restoredPayment);
+          }
         } else if (saved) localStorage.removeItem(checkoutProfileKey);
       } catch {
         localStorage.removeItem(checkoutProfileKey);
       }
       if (cart.length) {
-        void saveCheckoutProgress(checkoutProgressPayload(restored, "razorpay")).catch(() => undefined);
+        void saveCheckoutProgress(checkoutProgressPayload(restored, restoredPayment)).catch(() => undefined);
         void syncCart(cart).then((rotated) => {
-          if (rotated) void saveCheckoutProgress(checkoutProgressPayload(profileRef.current, "razorpay")).catch(() => undefined);
+          if (rotated) void saveCheckoutProgress(checkoutProgressPayload(profileRef.current, restoredPayment)).catch(() => undefined);
         }).catch(() => undefined);
       }
     }, 0);
@@ -99,6 +107,9 @@ export default function CheckoutPage() {
       .then((data) => {
         setFreeShippingThreshold(Number(data.freeShippingThreshold ?? 2999));
         setShippingCharge(Number(data.shippingCharge ?? 149));
+        setCodEnabled(Boolean(data.codEnabled));
+        setRazorpayEnabled(Boolean(data.razorpayEnabled));
+        if (!data.razorpayEnabled) setPayment("cod_deposit");
       })
       .catch(() => undefined);
     return () => window.clearTimeout(initialLoad);
@@ -108,6 +119,8 @@ export default function CheckoutPage() {
   const subtotal = items.reduce((sum, item) => sum + parsePrice(item.price) * item.quantity, 0);
   const shipping = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : shippingCharge;
   const total = Math.max(subtotal - discount + shipping, 0);
+  const deposit = Math.ceil(total / 2);
+  const codDue = total - deposit;
 
   useEffect(() => {
     const flush = () => {
@@ -206,6 +219,12 @@ export default function CheckoutPage() {
       pendingLead.current = null;
       void saveCheckoutProgress(body).catch(() => undefined);
     }, 500);
+  };
+
+  const selectPayment = (next: "razorpay" | "cod_deposit") => {
+    setPayment(next);
+    saveProfileToDevice(profile, next);
+    void saveCheckoutProgress(checkoutProgressPayload(profile, next, "paymentMethod")).catch(() => undefined);
   };
 
   const [pincodeLoading, setPincodeLoading] = useState(false);
@@ -320,12 +339,13 @@ export default function CheckoutPage() {
         setSubmitting(false);
       };
       if (["confirmed", "completed"].includes(data.status)) {
-        finish(data.invoiceUrl || "", "Razorpay (Online Payment)");
+        setPlacedCodDueInr(Number(data.codDueInr || 0));
+        finish(data.invoiceUrl || "", payment === "cod_deposit" ? "50% prepaid · 50% due on delivery" : "Paid online");
         return;
       }
 
       // 2. Razorpay Flow
-      if (payment === "razorpay") {
+      if (payment === "razorpay" || payment === "cod_deposit") {
         const rzpOrderRes = await fetch("/api/payments/razorpay/order", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -394,7 +414,8 @@ export default function CheckoutPage() {
                 setSubmitting(false);
                 return;
               }
-              finish(verifyData.invoiceUrl || "", "Razorpay (Online Payment)");
+              setPlacedCodDueInr(Number(verifyData.codDueInr || 0));
+              finish(verifyData.invoiceUrl || "", payment === "cod_deposit" ? "50% prepaid · 50% due on delivery" : "Paid online");
             } catch {
               setCheckoutError("Payment was captured, but confirmation is syncing. Reference: " + orderNumber);
             } finally {
@@ -444,8 +465,9 @@ export default function CheckoutPage() {
           <span className="mt-6 block text-[10px] font-bold uppercase tracking-[0.22em] text-[#ba6a64]">Order Confirmed</span>
           <h1 className="mt-3 font-['Instrument_Serif'] text-4xl text-[#2b1812] sm:text-5xl">Thank you for your order!</h1>
           <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-[#806f69]">
-            Your Carnival edit is officially confirmed and being prepared with utmost care. A confirmation email has been dispatched.
+            Your Carnival edit is confirmed and being prepared with care. A confirmation email has been sent.
           </p>
+          {placedCodDueInr > 0 && <p className="mx-auto mt-3 max-w-md rounded-xl bg-[#fff5e9] p-3 text-sm text-[#79522c]">₹{placedCodDueInr.toLocaleString("en-IN")} remains due in cash when your order is delivered.</p>}
 
           <div className="mx-auto mt-6 max-w-xs rounded-xl border border-[#ebdcd0] bg-[#fffaf8] p-4 text-center shadow-2xs">
             <span className="block text-[10px] uppercase tracking-wider text-[#806f69]">Order Reference</span>
@@ -700,7 +722,7 @@ export default function CheckoutPage() {
                       India (Domestic)
                     </span>
                     <span className="rounded bg-[#fcedea] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#ba6a64]">
-                      Prepaid
+                      Domestic
                     </span>
                     <input type="hidden" name="country" value="India" />
                   </div>
@@ -901,10 +923,23 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Submit CTA Button */}
+          <section className="mt-5 space-y-2 border-t border-[#ebdcd0] pt-4" aria-label="Payment method">
+            <h3 className="text-sm font-semibold text-[#2b1812]">Payment</h3>
+            <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${payment === "razorpay" ? "border-[#ba6a64] bg-[#fff8f6]" : "border-[#ebdcd0]"}`}>
+              <input type="radio" name="paymentMethod" value="razorpay" checked={payment === "razorpay"} disabled={!razorpayEnabled || submitting} onChange={() => selectPayment("razorpay")} />
+              <span><b className="block text-xs text-[#2b1812]">Pay 100% online</b><small className="text-[10px] text-[#806f69]">UPI, card, net banking · ₹{total.toLocaleString("en-IN")}</small></span>
+            </label>
+            <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${payment === "cod_deposit" ? "border-[#ba6a64] bg-[#fff8f6]" : "border-[#ebdcd0]"} ${!codEnabled || !razorpayEnabled ? "opacity-50" : ""}`}>
+              <input type="radio" name="paymentMethod" value="cod_deposit" checked={payment === "cod_deposit"} disabled={!codEnabled || !razorpayEnabled || total < 2 || submitting} onChange={() => selectPayment("cod_deposit")} />
+              <span><b className="block text-xs text-[#2b1812]">50% online + 50% cash on delivery</b><small className="text-[10px] text-[#806f69]">Pay ₹{deposit.toLocaleString("en-IN")} now, then ₹{codDue.toLocaleString("en-IN")} in cash at delivery.</small></span>
+            </label>
+            {(!codEnabled || !razorpayEnabled) && <p className="text-[10px] text-[#806f69]">Split cash on delivery is currently unavailable.</p>}
+          </section>
+
+          {/* Submit CTA Button */}
               <button
                 type="submit" data-commerce-action="place_order"
-                disabled={submitting}
+                disabled={submitting || !razorpayEnabled || (payment === "cod_deposit" && !codEnabled)}
                 className="checkout-submit-btn"
                 style={{
                   background: "linear-gradient(135deg, #ba6a64 0%, #a6544e 50%, #8e3e38 100%)",
@@ -929,7 +964,7 @@ export default function CheckoutPage() {
                 ) : (
                   <>
                     <span className="checkout-submit-label" style={{ color: "#ffffff" }}>
-                      Pay with Razorpay · ₹{total.toLocaleString("en-IN")}
+                      {payment === "cod_deposit" ? `Pay deposit · ₹${deposit.toLocaleString("en-IN")}` : `Pay online · ₹${total.toLocaleString("en-IN")}`}
                     </span>
                     <span
                       className="checkout-submit-icon-wrap"

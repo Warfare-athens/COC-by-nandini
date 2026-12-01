@@ -17,7 +17,7 @@ export async function POST(request: Request) {
         sendWhatsAppOrderConfirmationByOrderId(order.id),
       ]);
     }
-    return NextResponse.json({ orderNumber: order.order_number, status: order.status, totalInr: order.total_inr, invoiceUrl }, { status: created ? 201 : 200 });
+    return NextResponse.json({ orderNumber: order.order_number, status: order.status, paymentStatus: order.payment_status, totalInr: order.total_inr, prepaidInr: order.prepaid_inr, codDueInr: order.cod_due_inr, invoiceUrl }, { status: created ? 201 : 200 });
   } catch (error) {
     const message = cartApiError(error, "Unable to place your order.");
     return NextResponse.json({ error: message }, { status: message.includes("configured") ? 503 : 400 });

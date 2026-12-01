@@ -56,10 +56,10 @@ export default async function AdminModulePage({ module }: { module: AdminModule 
   }
 
   if (module === "invoices") {
-    const invoices = await rows("orders", "id,order_number,email,phone,status,total_inr,payment_status,fulfillment_status,placed_at,addresses:shipping_address_id(full_name,city,state)", "placed_at");
-    const paidInvoices = invoices.filter((r) => r.payment_status === "paid");
-    const pendingInvoices = invoices.filter((r) => r.payment_status !== "paid");
-    const totalPaidBilled = paidInvoices.reduce((sum, r) => sum + Number(r.total_inr || 0), 0);
+    const invoices = await rows("orders", "id,order_number,email,phone,status,total_inr,prepaid_inr,cod_due_inr,payment_status,payment_method,fulfillment_status,placed_at,addresses:shipping_address_id(full_name,city,state)", "placed_at");
+    const paidInvoices = invoices.filter((r) => ["paid", "partially_paid"].includes(String(r.payment_status)));
+    const pendingInvoices = invoices.filter((r) => !["paid", "partially_paid"].includes(String(r.payment_status)));
+    const totalPaidBilled = paidInvoices.reduce((sum, r) => sum + Number(r.payment_status === "partially_paid" ? r.prepaid_inr || 0 : r.total_inr || 0), 0);
     return (
       <>
         <Head title="Invoices" />
@@ -88,7 +88,7 @@ export default async function AdminModulePage({ module }: { module: AdminModule 
                   {invoices.map((row) => {
                     const addr = (row.addresses || {}) as Row;
                     const customerName = text(addr.full_name || row.email);
-                    const isPaid = row.payment_status === "paid";
+                    const isPaid = ["paid", "partially_paid"].includes(String(row.payment_status));
                     return (
                       <tr key={text(row.id)}>
                         <td>
@@ -106,7 +106,7 @@ export default async function AdminModulePage({ module }: { module: AdminModule 
                         </td>
                         <td>
                           <span className={`admin-status ${isPaid ? "good" : "warn"}`}>
-                            {isPaid ? "Paid" : "Awaiting Payment"}
+                            {row.payment_status === "partially_paid" ? `Deposit paid · ₹${Number(row.cod_due_inr || 0).toLocaleString("en-IN")} COD due` : isPaid ? "Paid" : "Awaiting Payment"}
                           </span>
                         </td>
                         <td>

@@ -6,12 +6,12 @@ import { showGlobalStatus } from "@/app/global-status";
 import UniversalSelect from "./UniversalSelect";
 
 export default function AdminOrderDetailForm({ order }: { order: {
-  id: string; status: string; fulfillment_status: string; payment_method: string; paid: boolean;
+  id: string; status: string; fulfillment_status: string; payment_method: string; paid: boolean; payment_status: string; cod_due_inr: number;
   carrier?: string | null; tracking_number?: string | null; tracking_url?: string | null;
 } }) {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
-  const awaitingPayment = order.payment_method === "razorpay" && !order.paid;
+  const awaitingPayment = ["razorpay", "cod_deposit"].includes(order.payment_method) && !order.paid;
   const update = async (data: Record<string, unknown>) => {
     setBusy(true);
     try {
@@ -41,7 +41,9 @@ export default function AdminOrderDetailForm({ order }: { order: {
     }}>{busy ? "Updating…" : "Cancel payment draft"}</button>
   </div>;
 
-  return <form className="admin-inline-form" onSubmit={submit}>
+  return <>
+  {order.payment_method === "cod_deposit" && order.payment_status === "partially_paid" && <div className="admin-empty" style={{ marginBottom: 12 }}><p>₹{order.cod_due_inr.toLocaleString("en-IN")} cash is due at delivery.</p><button className="admin-small-button primary" type="button" disabled={busy} onClick={() => { if (window.confirm("Confirm the cash-on-delivery balance was collected?")) void update({ collectCodBalance: true }); }}>{busy ? "Updating…" : "Mark COD balance collected"}</button></div>}
+  <form className="admin-inline-form" onSubmit={submit}>
     <UniversalSelect controlSize="compact" name="status" defaultValue={order.status} aria-label="Order status">
       {Array.from(new Set([order.status,"pending","confirmed","cancelled","completed","returned"])).map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
     </UniversalSelect>
@@ -52,7 +54,7 @@ export default function AdminOrderDetailForm({ order }: { order: {
     <input className="admin-input" name="trackingNumber" defaultValue={order.tracking_number || ""} placeholder="Tracking number" aria-label="Tracking number" />
     <input className="admin-input wide" name="trackingUrl" type="url" defaultValue={order.tracking_url || ""} placeholder="Tracking URL" aria-label="Tracking URL" />
     <button className="admin-small-button primary" disabled={busy}>{busy ? "Saving…" : "Save order"}</button>
-  </form>;
+  </form></>;
 }
 
 export function PrintInvoiceButton(){return <button className="admin-button print-hide" type="button" onClick={()=>window.print()}>Print invoice</button>}
@@ -62,11 +64,13 @@ export function WhatsAppOrderButton({
   orderNumber,
   customerName,
   totalInr,
+  codDueInr,
 }: {
   phone?: string | null;
   orderNumber: string;
   customerName?: string | null;
   totalInr?: number | string;
+  codDueInr?: number | string;
 }) {
   if (!phone || phone === "—") return null;
   const digits = String(phone).replace(/\D/g, "");
@@ -76,7 +80,9 @@ export function WhatsAppOrderButton({
   const formattedTotal = totalInr && totalInr !== "—" ? `₹${Number(totalInr).toLocaleString("en-IN")}` : "";
   const siteUrl = "https://www.carnivalofclothes.com";
   const trackingUrl = `${siteUrl}/track-order?order=${encodeURIComponent(orderNumber)}`;
-  const message = `Hi ${firstName}! ✨ This is Nandini from Carnival of Clothes, Ahmedabad.\n\nYour order *#${orderNumber}*${formattedTotal ? ` (${formattedTotal})` : ""} is confirmed and being prepared with care in our boutique studio! 🛍️\n\n🚚 Live tracking:\n${trackingUrl}\n\nFeel free to reply if you need any styling help or delivery updates! 💕\n\n— Carnival of Clothes, Ahmedabad`;
+  const due = Number(codDueInr || 0);
+  const paymentLine = due > 0 ? `\n\n💳 ₹${formattedTotal.replace(/[₹,]/g, "")} paid online · ₹${due.toLocaleString("en-IN")} cash due at delivery.` : "";
+  const message = `Hi ${firstName}! ✨ This is Nandini from Carnival of Clothes, Ahmedabad.\n\nYour order *#${orderNumber}*${formattedTotal ? ` (${formattedTotal})` : ""} is confirmed and being prepared with care in our boutique studio! 🛍️${paymentLine}\n\n🚚 Live tracking:\n${trackingUrl}\n\nFeel free to reply if you need any styling help or delivery updates! 💕\n\n— Carnival of Clothes, Ahmedabad`;
   const url = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
 
   return (

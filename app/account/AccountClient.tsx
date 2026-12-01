@@ -55,6 +55,8 @@ interface Order {
   shipping_inr: number;
   tax_inr: number;
   total_inr: number;
+  prepaid_inr: number;
+  cod_due_inr: number;
   coupon_code?: string;
   placed_at: string;
   invoice_url?: string;
@@ -364,7 +366,7 @@ export default function AccountClient() {
                             <div className="text-xs text-[#8b625a]">
                               Placed on {new Date(order.placed_at).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
                               {" • "}
-                              Payment: {order.payment_method?.toUpperCase() || "COD"} ({order.payment_status || "confirmed"})
+                              Payment: {order.payment_method === "cod_deposit" ? `₹${Number(order.prepaid_inr).toLocaleString("en-IN")} paid · ₹${Number(order.cod_due_inr).toLocaleString("en-IN")} ${order.payment_status === "paid" ? "COD collected" : "due on delivery"}` : `${order.payment_method?.toUpperCase() || "COD"} (${order.payment_status || "confirmed"})`}
                             </div>
                           </div>
 

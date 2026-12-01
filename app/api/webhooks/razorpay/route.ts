@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     // Only payment events for a stored gateway order can change a shop order.
     if (orderId && ["order.paid", "payment.captured", "payment.failed", "payment.authorized"].includes(eventName)) {
       const { data: shopOrder, error: readError } = await supabase.from("orders")
-        .select("id,total_inr").eq("payment_provider_order_id", orderId).eq("payment_method", "razorpay").maybeSingle();
+        .select("id,prepaid_inr").eq("payment_provider_order_id", orderId).in("payment_method", ["razorpay", "cod_deposit"]).maybeSingle();
       if (readError) throw readError;
       if (shopOrder) {
         const paid = eventName === "order.paid" || eventName === "payment.captured";
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
           ? (await razorpayGateway().client.orders.fetchPayments(orderId)).items.find((entry) => entry.status === "captured")
           : payment;
         if (paid && (!gatewayPayment?.id || gatewayPayment.order_id !== orderId || gatewayPayment.currency !== "INR" ||
-            Number(gatewayPayment.amount) !== Number(shopOrder.total_inr) * 100 || gatewayPayment.status !== "captured")) {
+            Number(gatewayPayment.amount) !== Number(shopOrder.prepaid_inr) * 100 || gatewayPayment.status !== "captured")) {
           throw new Error("Gateway capture could not be verified for the stored order.");
         }
         await recordShopPayment(shopOrder.id, orderId, paid ? "paid" : eventName === "payment.failed" ? "failed" : "authorized",

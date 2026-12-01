@@ -36,15 +36,17 @@ export function isRecoverableCart(cart: CommerceRow, now: number) {
 
 export function isPlacedOrder(order: CommerceRow) {
   return ["confirmed", "completed"].includes(String(order.status)) && order.payment_status !== "refunded" &&
-    (order.payment_method !== "razorpay" || order.payment_status === "paid");
+    (!(["razorpay", "cod_deposit"].includes(String(order.payment_method))) || ["paid", "partially_paid"].includes(String(order.payment_status)));
 }
 
 export function orderPaymentLabel(status: unknown, method: unknown) {
   if (status === "paid") return "Paid";
+  if (status === "partially_paid") return "Deposit paid · COD due";
   if (status === "refunded") return "Refunded";
   if (status === "failed" || status === "payment_failed") return "Payment failed";
   if (status === "authorized") return "Authorized · awaiting capture";
   if (method === "cod") return "Cash on delivery";
+  if (method === "cod_deposit") return "Deposit due";
   return "Awaiting payment";
 }
 

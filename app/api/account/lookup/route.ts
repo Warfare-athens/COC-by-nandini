@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
         shipping_inr,
         tax_inr,
         total_inr,
+        prepaid_inr,
+        cod_due_inr,
         coupon_code,
         customer_note,
         placed_at,

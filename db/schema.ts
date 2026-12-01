@@ -254,6 +254,8 @@ export const orders = pgTable(
     shippingInr: integer("shipping_inr").default(0).notNull(),
     taxInr: integer("tax_inr").default(0).notNull(),
     totalInr: integer("total_inr").notNull(),
+    prepaidInr: integer("prepaid_inr").default(0).notNull(),
+    codDueInr: integer("cod_due_inr").default(0).notNull(),
     shippingAddressId: uuid("shipping_address_id").references(
       () => addresses.id,
     ),

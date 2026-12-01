@@ -16,7 +16,7 @@ export const checkoutSchema = z.object({
     state: z.string().trim().min(2).max(100), postalCode: z.string().trim().min(4).max(20), country: z.string().trim().max(100).default("India"),
   }),
   items: z.array(cartLineSchema).min(1).max(30),
-  paymentMethod: z.enum(["cod", "razorpay"]).default("cod"),
+  paymentMethod: z.enum(["cod", "cod_deposit", "razorpay"]).default("cod"),
   couponCode: z.string().trim().toUpperCase().max(100).optional(),
   customerNote: z.string().max(500).optional(),
   cartToken: z.string().uuid().optional(),
@@ -27,10 +27,10 @@ export const checkoutSchema = z.object({
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 type ShopOrder = {
   id: string; order_number: string; status: string; payment_status: string; payment_method: string;
-  total_inr: number; email: string; payment_provider_order_id: string | null;
+  total_inr: number; prepaid_inr: number; cod_due_inr: number; email: string; payment_provider_order_id: string | null;
 };
 
-const orderFields = "id,order_number,status,payment_status,payment_method,total_inr,email,payment_provider_order_id";
+const orderFields = "id,order_number,status,payment_status,payment_method,total_inr,prepaid_inr,cod_due_inr,email,payment_provider_order_id";
 
 function orderNumber() {
   const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
@@ -73,13 +73,14 @@ export async function createGuestOrder(input: CheckoutInput) {
 
   const subtotal = items.reduce((sum, item) => sum + item.total_inr, 0);
   const [settings, promotionResult] = await Promise.all([
-    supabase.from("store_settings").select("key,value").in("key", ["free_shipping_threshold", "shipping_charge", "cod_enabled"]),
+    supabase.from("store_settings").select("key,value").in("key", ["free_shipping_threshold", "shipping_charge", "cod_enabled", "razorpay_enabled"]),
     input.couponCode ? supabase.from("promotions").select("code,type,value,minimum_subtotal_inr,usage_limit,usage_count,starts_at,ends_at,is_active")
       .eq("code", input.couponCode).maybeSingle() : { data: null, error: null },
   ]);
   if (settings.error || promotionResult.error) throw settings.error || promotionResult.error;
   const values = Object.fromEntries((settings.data || []).map(({ key, value }) => [key, value]));
-  if (input.paymentMethod === "cod" && values.cod_enabled === false) throw new Error("Cash on delivery is currently unavailable.");
+  if (["cod", "cod_deposit"].includes(input.paymentMethod) && values.cod_enabled === false) throw new Error("Cash on delivery is currently unavailable.");
+  if (input.paymentMethod !== "cod" && values.razorpay_enabled === false) throw new Error("Online payments are currently unavailable.");
   const promo = promotionResult.data;
   const now = Date.now();
   const valid = promo?.is_active && subtotal >= Number(promo.minimum_subtotal_inr || 0) &&
@@ -89,13 +90,16 @@ export async function createGuestOrder(input: CheckoutInput) {
   const discount = promo && valid ? Math.min(subtotal, promo.type === "percentage" ? Math.round(subtotal * Number(promo.value) / 100) : Number(promo.value)) : 0;
   const shipping = subtotal >= Number(values.free_shipping_threshold ?? 2999) ? 0 : Number(values.shipping_charge ?? 149);
   const total = Math.max(subtotal + shipping - discount, 0);
-  if (input.paymentMethod === "razorpay" && total < 1) throw new Error("Please use cash on delivery for this order.");
+  if (input.paymentMethod !== "cod" && total < 1) throw new Error("Online payment is unavailable for a zero-value order.");
+  if (input.paymentMethod === "cod_deposit" && total < 2) throw new Error("Split cash on delivery needs an order total of at least ₹2.");
+  const prepaid = input.paymentMethod === "cod_deposit" ? Math.ceil(total / 2) : input.paymentMethod === "razorpay" ? total : 0;
+  const codDue = input.paymentMethod === "cod_deposit" ? total - prepaid : input.paymentMethod === "cod" ? total : 0;
 
   const { data, error } = await supabase.rpc("create_shop_order", {
     p_token: input.cartToken || null,
     p_checkout_key: key,
     p_order_number: orderNumber(),
-    p_order: { payment_method: input.paymentMethod, subtotal_inr: subtotal, shipping_inr: shipping, discount_inr: discount, total_inr: total,
+    p_order: { payment_method: input.paymentMethod, subtotal_inr: subtotal, shipping_inr: shipping, discount_inr: discount, total_inr: total, prepaid_inr: prepaid, cod_due_inr: codDue,
       coupon_code: promo?.code || null, customer_note: input.customerNote || null },
     p_profile: { full_name: input.customer.fullName, email: input.customer.email, phone: input.customer.phone,
       line1: input.address.line1, line2: input.address.line2 || null, city: input.address.city, state: input.address.state,
@@ -133,7 +137,7 @@ export async function recordShopPayment(orderId: string, providerOrderId: string
 export async function lookupOrder(orderNumberValue: string, email: string) {
   if (!commerceConfigured()) return null;
   const supabase = getSupabaseAdmin();
-  const { data: order } = await supabase.from("orders").select("id,order_number,status,payment_status,fulfillment_status,total_inr,placed_at,email,fulfillments(id,carrier,tracking_number,tracking_url,status,estimated_delivery_at,tracking_events(status,message,location,occurred_at)),order_items(product_name,variant_title,image_url,quantity,unit_price_inr,total_inr)").eq("order_number", orderNumberValue.trim().toUpperCase()).eq("email", email.trim().toLowerCase()).maybeSingle();
+  const { data: order } = await supabase.from("orders").select("id,order_number,status,payment_status,payment_method,prepaid_inr,cod_due_inr,fulfillment_status,total_inr,placed_at,email,fulfillments(id,carrier,tracking_number,tracking_url,status,estimated_delivery_at,tracking_events(status,message,location,occurred_at)),order_items(product_name,variant_title,image_url,quantity,unit_price_inr,total_inr)").eq("order_number", orderNumberValue.trim().toUpperCase()).eq("email", email.trim().toLowerCase()).maybeSingle();
   return order;
 }
 

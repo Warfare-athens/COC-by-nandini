@@ -18,6 +18,8 @@ export interface OrderNotificationData {
   email?: string | null;
   totalInr: number;
   paymentMethod?: string | null;
+  prepaidInr?: number | null;
+  codDueInr?: number | null;
   items?: OrderNotificationItem[];
   address?: {
     line1?: string | null;
@@ -32,7 +34,7 @@ export interface OrderNotificationData {
 export function buildOrderConfirmationMessage(data: OrderNotificationData): string {
   const name = data.customerName ? data.customerName.trim().split(/\s+/)[0] : "there";
   const formattedTotal = Number(data.totalInr || 0).toLocaleString("en-IN");
-  const paymentLabel = data.paymentMethod === "cod" ? "Cash on Delivery" : "Prepaid";
+  const paymentLabel = data.paymentMethod === "cod" ? "Cash on Delivery" : data.paymentMethod === "cod_deposit" ? `50% online + 50% COD (₹${Number(data.prepaidInr || 0).toLocaleString("en-IN")} paid, ₹${Number(data.codDueInr || 0).toLocaleString("en-IN")} due)` : "Prepaid";
 
   let itemsList = "";
   if (data.items && data.items.length > 0) {
@@ -142,6 +144,8 @@ export async function sendWhatsAppOrderConfirmationByOrderId(orderId: string) {
       phone,
       total_inr,
       payment_method,
+      prepaid_inr,
+      cod_due_inr,
       shipping_address_id,
       addresses:shipping_address_id(full_name, phone, line1, city, state, postal_code),
       order_items(product_name, variant_title, quantity, unit_price_inr)
@@ -180,7 +184,9 @@ export async function sendWhatsAppOrderConfirmationByOrderId(orderId: string) {
     phone,
     email: order.email,
     totalInr: Number(order.total_inr),
-    paymentMethod: order.payment_method,
+      paymentMethod: order.payment_method,
+      prepaidInr: Number(order.prepaid_inr || 0),
+      codDueInr: Number(order.cod_due_inr || 0),
     items,
     address: address ? {
       line1: (address as { line1?: string }).line1,

@@ -16,7 +16,7 @@ const schema = z.object({
   state: z.string().trim().max(100).optional(),
   postalCode: z.string().trim().max(20).optional(),
   country: z.string().trim().max(100).optional(),
-  paymentMethod: z.enum(["cod", "razorpay"]).optional(),
+  paymentMethod: z.enum(["cod", "cod_deposit", "razorpay"]).optional(),
   lastField: z.string().max(40).optional(),
   attribution: attributionSchema.optional(),
 });

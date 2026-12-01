@@ -43,7 +43,7 @@ export default function InvoiceDocument({ order, backHref, backLabel }: { order:
         </div>
 
         <section className={styles.summary}>
-          <div><span>Subtotal</span><b>{money(order.subtotal_inr)}</b><span>Discount</span><b>− {money(order.discount_inr)}</b><span>Shipping</span><b>{Number(order.shipping_inr || 0) ? money(order.shipping_inr) : "Free"}</b>{Number(order.tax_inr || 0) > 0 && <><span>Tax</span><b>{money(order.tax_inr)}</b></>}<strong>Total</strong><strong>{money(order.total_inr)}</strong></div>
+          <div><span>Subtotal</span><b>{money(order.subtotal_inr)}</b><span>Discount</span><b>− {money(order.discount_inr)}</b><span>Shipping</span><b>{Number(order.shipping_inr || 0) ? money(order.shipping_inr) : "Free"}</b>{Number(order.tax_inr || 0) > 0 && <><span>Tax</span><b>{money(order.tax_inr)}</b></>}{order.payment_method === "cod_deposit" && <><span>Paid online</span><b>{money(order.prepaid_inr)}</b><span>Cash due at delivery</span><b>{order.payment_status === "paid" ? "Collected" : money(order.cod_due_inr)}</b></>}<strong>Total</strong><strong>{money(order.total_inr)}</strong></div>
         </section>
 
         <footer className={styles.footer}><p>Thank you for shopping with Carnival of Clothes.</p><span>This is a computer-generated order invoice and does not require a signature.</span></footer>
