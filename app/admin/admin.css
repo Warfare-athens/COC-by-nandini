@@ -503,7 +503,7 @@
 }
 .admin-image-card {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
   border: 1px solid var(--admin-line);
   border-radius: 12px;
@@ -515,8 +515,9 @@
   max-width: 100%;
   aspect-ratio: 4 / 5;
   object-fit: cover;
+  border-radius: 11px 11px 0 0;
 }
-.admin-image-card button {
+.admin-image-card-actions button {
   width: 100%;
   padding: 8px;
   color: #a44840;
@@ -598,16 +599,17 @@
   gap: 14px;
 }
 .admin-edit-image {
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--admin-line);
   border-radius: 12px;
   background: #fff;
 }
-.admin-edit-image > img {
+.admin-edit-image img {
   display: block;
   width: 100%;
   aspect-ratio: 3/4;
   object-fit: cover;
+  border-radius: 11px 11px 0 0;
 }
 .admin-edit-image > input {
   width: 100%;
@@ -616,22 +618,27 @@
   padding: 10px;
   font-size: 10px;
 }
-.admin-edit-image > div {
+.admin-edit-image-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-top: 1px solid var(--admin-line);
+  border-radius: 0 0 11px 11px;
+  overflow: hidden;
 }
-.admin-edit-image button {
+.admin-edit-image-actions button {
+  width: 100%;
+  min-height: 44px;
   padding: 9px 4px;
   font-size: 9px;
 }
-.admin-edit-image button + button {
+.admin-edit-image-actions button + button {
   border-left: 1px solid var(--admin-line);
   color: #a44840;
 }
-.admin-edit-image button.active {
+.admin-edit-image-actions button.active {
   background: #f2ddd5;
   color: #9f5d57;
+  font-weight: 700;
 }
 .admin-variant-list {
   display: grid;
@@ -2478,7 +2485,10 @@
 .admin-swatch-circle-btn {
   position: relative;
   width: 30px;
+  min-width: 30px;
   height: 30px;
+  min-height: 30px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   padding: 2.5px;
   background: #ffffff;
@@ -2495,7 +2505,9 @@
 
 .admin-swatch-circle-btn.large {
   width: 36px;
+  min-width: 36px;
   height: 36px;
+  min-height: 36px;
   padding: 3px;
 }
 
@@ -2671,6 +2683,8 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   border-top: 1px solid var(--admin-line);
+  border-radius: 0 0 11px 11px;
+  overflow: hidden;
 }
 
 .admin-image-card-actions button {

@@ -837,19 +837,6 @@ export default function AdminProductForm() {
                       </button>
                     </div>
                   </div>
-                  {assigned && swatch && (
-                    <span className="admin-image-color-pill">
-                      <span
-                        className="admin-image-color-dot"
-                        style={{
-                          background: swatch.bg,
-                          border: swatch.border ? `1px solid ${swatch.border}` : "none",
-                        }}
-                      />
-                      {assigned}
-                    </span>
-                  )}
-                  {index === 0 && <small>HERO</small>}
                 </div>
               );
             })}

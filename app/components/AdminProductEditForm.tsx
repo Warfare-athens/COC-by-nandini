@@ -592,7 +592,7 @@ export default function AdminProductEditForm({
                   }
                   placeholder="Alt caption"
                 />
-                <div>
+                <div className="admin-edit-image-actions">
                   <button
                     type="button"
                     className={image.is_hero ? "active" : ""}

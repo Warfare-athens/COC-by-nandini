@@ -1,4 +1,5 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
@@ -31,9 +32,21 @@ const generatedProductSchema = z.object({
   imageAltTexts: z.array(z.string()).max(5),
 });
 
+function optimizeImageUrlForAi(url: string): string {
+  // Resize large phone uploads via Cloudinary transform for faster AI vision calls
+  if (url.includes("res.cloudinary.com") && url.includes("/image/upload/") && !url.includes("/image/upload/w_")) {
+    return url.replace("/image/upload/", "/image/upload/w_1024,c_limit,q_auto:good,f_jpg/");
+  }
+  return url;
+}
+
 async function imagePart(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-  if (!response.ok) throw new Error("Unable to read an uploaded image for AI analysis.");
+  const optimizedUrl = optimizeImageUrlForAi(url);
+  let response = await fetch(optimizedUrl, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if ((!response || !response.ok) && optimizedUrl !== url) {
+    response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  }
+  if (!response || !response.ok) throw new Error("Unable to read an uploaded image for AI analysis.");
   const mimeType = response.headers.get("content-type") || "image/jpeg";
   const data = Buffer.from(await response.arrayBuffer()).toString("base64");
   return { inlineData: { mimeType, data } };
@@ -146,7 +159,7 @@ export async function POST(request: Request) {
   let input: z.infer<typeof requestSchema>;
   try {
     input = requestSchema.parse(await request.json());
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: "Please enter product name and a valid price." }, { status: 400 });
   }
 
@@ -161,19 +174,30 @@ export async function POST(request: Request) {
   }
 
   try {
-    const images = await Promise.all(input.imageUrls.map(imagePart)).catch(() => []);
+    const images = await Promise.all(input.imageUrls.slice(0, 3).map(imagePart)).catch(() => []);
     const prompt = `You are the visual catalog specialist for Carnival of Clothes, an Indian women's fashion store. Inspect the images as the primary evidence and use the supplied name as supporting context. Classify only within this fixed taxonomy: Top Wear > Shirts/T-shirts/Crop Tops/Tank Tops/Bodysuits; Bottom Wear > Jeans/Trousers/Cargo Pants/Palazzo Pants/Skirts/Shorts; Indian > Kurtis/Kurta Sets/Sarees/Lehenga Sets/Anarkali Suits/Dupattas; Korean > Korean Tops/Korean Dresses/Korean Co-ords/Oversized Shirts/Pleated Skirts; Dresses (no subcategory); Co-ord Sets (no subcategory); Accessories > Handbags/Jewellery/Sunglasses/Belts/Hair Accessories/Scarves. Never invent a category. Identify garment construction visually even when its type is missing from the name—for example a visually identifiable kurti belongs to Indian > Kurtis. Also suggest Everyday, Party Wear, or both as occasions. Do not invent fabric composition, technical, sustainability, or care claims. Price: INR ${input.priceInr}. Product name: ${input.name}. For clothing/apparel, always return inclusive Indian sizes from XS to 4XL: ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"] unless the product is an accessory (use ["One Size"]) or free size. Return polished Indian-English copy, SEO, alt text, and sensible sizes. Plain text, not markdown.`;
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-    // Try configured model, followed by pool of active Gemini flash models
-    const candidateModels = [
-      process.env.GEMINI_MODEL,
+    // Prioritize fast, currently active Gemini flash-lite models so Vercel / mobile requests never time out.
+    const slowOrDeprecated = new Set([
       "gemini-3.8-flash",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
-      "gemini-3.5-flash-lite",
-      "gemini-flash-latest",
       "gemini-3.5-flash",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+    ]);
+    const configuredModel = process.env.GEMINI_MODEL?.trim();
+    const fastWorkingModels = [
+      "gemini-flash-lite-latest",
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite-preview",
+    ];
+    const candidateModels = [
+      ...(configuredModel && !slowOrDeprecated.has(configuredModel) ? [configuredModel] : []),
+      ...fastWorkingModels,
+      "gemini-3.8-flash",
     ].filter(Boolean) as string[];
 
     const modelsToTry = Array.from(new Set(candidateModels));
@@ -190,8 +214,8 @@ export async function POST(request: Request) {
             responseMimeType: "application/json",
             responseSchema: z.toJSONSchema(generatedProductSchema),
             maxOutputTokens: 3500,
-            httpOptions: { timeout: 45_000 },
-            abortSignal: AbortSignal.timeout(50_000),
+            httpOptions: { timeout: 14_000 },
+            abortSignal: AbortSignal.timeout(15_000),
           },
         });
         if (response.text) {
@@ -218,7 +242,21 @@ export async function POST(request: Request) {
       });
     }
 
-    const raw = JSON.parse(responseText) as Record<string, unknown>;
+    const cleanJsonText = responseText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+    const raw = JSON.parse(cleanJsonText) as Record<string, unknown>;
+    const fallbackDefaults = generateFallbackProduct(input.name, input.priceInr);
+
+    if (typeof raw.slug === "string") {
+      raw.slug = raw.slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || fallbackDefaults.slug;
+    } else {
+      raw.slug = fallbackDefaults.slug;
+    }
+    if (typeof raw.sku !== "string" || raw.sku.trim().length < 3) {
+      raw.sku = fallbackDefaults.sku;
+    } else {
+      raw.sku = raw.sku.trim().slice(0, 32);
+    }
+
     const trimText = (key: string, maximum: number) => {
       if (typeof raw[key] === "string") raw[key] = raw[key].slice(0, maximum).trim();
     };
@@ -228,6 +266,21 @@ export async function POST(request: Request) {
     trimText("styleNotes", 500);
     trimText("seoTitle", 70);
     trimText("seoDescription", 170);
+
+    if (typeof raw.shortDescription !== "string" || raw.shortDescription.length < 20) {
+      raw.shortDescription = fallbackDefaults.shortDescription;
+    }
+    if (typeof raw.description !== "string" || raw.description.length < 80) {
+      raw.description = typeof raw.description === "string" && raw.description.length > 0
+        ? `${raw.description}\n\n${fallbackDefaults.description}`.slice(0, 1200)
+        : fallbackDefaults.description;
+    }
+    if (typeof raw.seoTitle !== "string" || raw.seoTitle.length < 20) {
+      raw.seoTitle = fallbackDefaults.seoTitle;
+    }
+    if (typeof raw.seoDescription !== "string" || raw.seoDescription.length < 50) {
+      raw.seoDescription = fallbackDefaults.seoDescription;
+    }
 
     // Ensure apparel products have the full inclusive sizing up to 4XL
     if (raw.category !== "Accessories") {
